@@ -17,9 +17,11 @@ module.exports = {
   voiceChannel: true,
   run: async (client, interaction) => {
     try {
+      // Answer Discord straight away (it only waits 3 seconds); the search below can take longer.
+      await interaction.deferReply().catch(() => { });
 
       const name = interaction.options.getString('name')
-      if (!name) return interaction.reply({ content: `❌ Enter a valid song name.`, ephemeral: true }).catch(e => { });
+      if (!name) return interaction.editReply({ content: `❌ Enter a valid song name.` }).catch(e => { });
       let res;
       try {
         res = await client.player.search(name, {
@@ -28,10 +30,15 @@ module.exports = {
           interaction
         });
       } catch (e) {
-        return interaction.editReply({ content: `❌ No results` }).catch(e => { });
+        console.error('[play] Search failed for', JSON.stringify(name), '->', e);       // the REAL reason is in the console
+        const why = String((e && (e.message || e.errorCode)) || e).replace(/\s+/g, ' ').slice(0, 300);
+        return interaction.editReply({ content: `❌ The search failed:\n\`${why}\`` }).catch(e => { });
       }
 
-      if (!res || !res.length || !res.length > 1) return interaction.reply({ content: `❌ No results`, ephemeral: true }).catch(e => { });
+      if (!res || !res.length) {
+        console.error('[play] Search returned nothing for', JSON.stringify(name));
+        return interaction.editReply({ content: `❌ The search worked but returned nothing.` }).catch(e => { });
+      }
 
       const embed = new EmbedBuilder();
       embed.setColor(client.config.embedColor);
@@ -76,7 +83,7 @@ module.exports = {
         code = { embeds: [embed], components: [buttons1, cancel] };
       }
 
-      interaction.reply(code).then(async Message => {
+      interaction.editReply(code).then(async Message => {
         const filter = i => i.user.id === interaction.user.id;
         let collector = await Message.createMessageComponentCollector({ filter, time: 60000 });
 
@@ -109,7 +116,7 @@ module.exports = {
 
         collector.on('end', (msg, reason) => {
           if (reason === 'time') {
-            embed.setDescription(lang.msg80);
+            embed.setDescription(`⌛ Time ran out, search again.`);
             return interaction.editReply({ embeds: [embed], components: [] }).catch(e => { });
           }
         });
